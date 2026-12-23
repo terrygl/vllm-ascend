@@ -1,0 +1,61 @@
+diff --git a/vllm_ascend/worker/v2/pcp_manager.py b/vllm_ascend/worker/v2/pcp_manager.py
+--- a/vllm_ascend/worker/v2/pcp_manager.py
++++ b/vllm_ascend/worker/v2/pcp_manager.py
+@@ -230,3 +230,8 @@
+         self._draft_layer_names = frozenset(speculator.draft_attn_layer_names)
+         self._is_draft_prefill_sharded = speculator.vllm_config.parallel_config.prefill_context_parallel_size > 1
++        if self.vllm_config.speculative_config.method == "extract_hidden_states":
++            # CacheOnlyAttentionLayer consumes the global token order.
++            # Let restore_for_sampling gather the auxiliary layers as well.
++            self._is_draft_prefill_sharded = False
++            speculator.pcp_manager = self
+         self._dispatch_prefill_runs_as_decode_np = None
+@@ -377,7 +382,8 @@
+         speculative_config = vllm_config.speculative_config
+         if speculative_config is not None:
+-            if speculative_config.method not in ("mtp", "eagle3", "dspark", "dflash"):
++            if speculative_config.method not in ("mtp", "eagle3", "dspark", "dflash", "extract_hidden_states"):
+                 raise NotImplementedError(
+-                    "Ascend MRV2 PCP supports speculative decoding only with MTP, Eagle3, DSpark and DFlash."
++                    "Ascend MRV2 PCP supports speculative decoding only with MTP, Eagle3, DSpark, "
++                    "DFlash and extract_hidden_states."
+                 )
+ 
+diff --git a/vllm/v1/worker/gpu/spec_decode/extract_hidden_states.py b/vllm/v1/worker/gpu/spec_decode/extract_hidden_states.py
+--- a/vllm/v1/worker/gpu/spec_decode/extract_hidden_states.py
++++ b/vllm/v1/worker/gpu/spec_decode/extract_hidden_states.py
+@@ -144,6 +144,18 @@
+         draft_slot_mappings = {
+             name: slot_mappings[name][:num_tokens]
+             for name in self.draft_attn_layer_names
+         }
++        if self.pcp_manager is not None and not input_batch.is_dummy:
++            # PCP target slots are rank-major and padded, while auxiliary
++            # states have been restored to global request order.
++            slots = self.pcp_manager._global_batch_slot_mappings
++            assert slots is not None and num_tokens == input_batch.num_tokens
++            draft_slot_mappings = {}
++            for group_id, group in enumerate(self.kv_cache_config.kv_cache_groups):
++                for layer in group.layer_names:
++                    if layer in self.draft_attn_layer_names:
++                        draft_slot_mappings[layer] = slots[group_id, :num_tokens]
++            if len(draft_slot_mappings) != 1:
++                raise ValueError("Expected one global HS cache slot mapping")
+         with set_forward_context(
+             draft_attn_metadata,
+diff --git a/vllm/distributed/kv_transfer/kv_connector/v1/example_hidden_states_connector.py b/vllm/distributed/kv_transfer/kv_connector/v1/example_hidden_states_connector.py
+--- a/vllm/distributed/kv_transfer/kv_connector/v1/example_hidden_states_connector.py
++++ b/vllm/distributed/kv_transfer/kv_connector/v1/example_hidden_states_connector.py
+@@ -302,6 +302,12 @@
+     def register_kv_caches(self, kv_caches: dict[str, torch.Tensor]):
+         # Delay tp rank0 initialization until after distributed init
+         self._is_tp_rank_zero = get_tensor_model_parallel_rank() == 0
++        if self._vllm_config.parallel_config.prefill_context_parallel_size > 1:
++            from vllm.distributed.parallel_state import get_pcp_group
++
++            # PCP replicas hold the same restored batch. Elect a single writer
++            # for the exclusive file lock and the one completion notification.
++            self._is_tp_rank_zero &= get_pcp_group().rank_in_group == 0
+ 
+         from vllm.model_executor.models.extract_hidden_states import (
+             CacheOnlyAttentionLayer,
