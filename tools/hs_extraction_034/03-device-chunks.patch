@@ -1,0 +1,52 @@
+diff --git a/vllm/distributed/kv_transfer/kv_connector/v1/example_hidden_states_connector.py b/vllm/distributed/kv_transfer/kv_connector/v1/example_hidden_states_connector.py
+--- a/vllm/distributed/kv_transfer/kv_connector/v1/example_hidden_states_connector.py
++++ b/vllm/distributed/kv_transfer/kv_connector/v1/example_hidden_states_connector.py
+@@ -414,30 +414,24 @@
+                 slot_mapping_gpu = slot_mapping.to(
+                     device=self._kv_cache.device, non_blocking=True
+                 )
+-            hidden_states_gpu = extract_from_kv_cache(
+-                self._kv_cache, slot_mapping_gpu, num_tokens
+-            )
+-            # chunked DtoH — a single pinned allocation of the
+-            # full tensor (~9.4GB for 128k-token requests) fails in
+-            # aclrtMallocHostWithCfg (error 207001). Stage through 512 MiB pinned
+-            # slices; the assembled CPU tensor is regular unpinned memory that
+-            # the disk-write thread only reads.
+-            cpu_hs = torch.empty_like(hidden_states_gpu, device="cpu")
+-            n_tok = hidden_states_gpu.shape[0]
+-            per_slice = max(
+-                1,
+-                (1 << 29)
+-                // (hidden_states_gpu[0].numel() * hidden_states_gpu.element_size()),
+-            )
+-            for _a in range(0, n_tok, per_slice):
+-                _b = min(_a + per_slice, n_tok)
+-                staging = torch.empty(
+-                    (_b - _a,) + hidden_states_gpu.shape[1:],
+-                    device="cpu",
+-                    pin_memory=True,
+-                )
+-                staging.copy_(hidden_states_gpu[_a:_b])
+-                cpu_hs[_a:_b].copy_(staging)
++            # Bound the device gather as well as the host staging buffer.
++            # The cache layout is [block, layer, slot, hidden].
++            cache = self._kv_cache
++            shape = (cache.shape[1], cache.shape[3])
++            row_bytes = shape[0] * shape[1] * cache.element_size()
++            slice_tokens = max(1, (1 << 29) // row_bytes)
++            cpu_hs = torch.empty((num_tokens, *shape), dtype=cache.dtype, device="cpu")
++            staging = torch.empty(
++                (min(num_tokens, slice_tokens), *shape),
++                dtype=cache.dtype, device="cpu", pin_memory=True,
++            )
++            for first in range(0, num_tokens, slice_tokens):
++                end = min(first + slice_tokens, num_tokens)
++                part = extract_from_kv_cache(cache, slot_mapping_gpu[first:end], end - first)
++                # Blocking copy keeps the staging buffer reusable across slices.
++                staging[:end - first].copy_(part)
++                cpu_hs[first:end].copy_(staging[:end - first])
++                del part
+ 
+         # Record completion of this copy on the copy stream.
+         copy_done = torch.cuda.Event()
