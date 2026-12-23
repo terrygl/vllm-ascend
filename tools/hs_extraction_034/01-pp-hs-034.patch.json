@@ -1,0 +1,8 @@
+{
+  "vllm/config/model.py": "4ee5b5082b30e54e8c66709a0e3ba9857f3426943ec14e5bc1ec31b2f613f473",
+  "vllm/config/vllm.py": "d1bbad8d631ad301d32b8b7fe85128124fe8ab2b63bb831c66c0685696098fdc",
+  "vllm/distributed/kv_transfer/kv_connector/v1/example_hidden_states_connector.py": "d1760aedacb868dfb66101f4abb7b9661e6d8bc66dc6062201f40357ad158ed1",
+  "vllm/model_executor/models/deepseek_v2.py": "e861e7c56e526474f847d2afbfb5b2dc93cf5f8399998d1215ebf0f8bc8c8737",
+  "vllm/model_executor/models/extract_hidden_states.py": "8388a125a709e2c6764a86daef16327bcd5a65316b94810d5db85b614dd51b81",
+  "vllm/v1/engine/core.py": "246bfaa944c6229aa5c75a66a0cfa94152014cfc1cb696a61e4bdbb1f5ac5bae"
+}
