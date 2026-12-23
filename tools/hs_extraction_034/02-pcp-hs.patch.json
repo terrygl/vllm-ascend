@@ -1,0 +1,5 @@
+{
+  "vllm_ascend/worker/v2/pcp_manager.py": "a8f8430b18507f648cdf8b14f7b4c56ff62c9815536b310a98e0179e614049a7",
+  "vllm/v1/worker/gpu/spec_decode/extract_hidden_states.py": "8c81e82f537180f0ed47ba62b95d2ff0ca381adb7b4dc1a5ace92ecc0dfafb6a",
+  "vllm/distributed/kv_transfer/kv_connector/v1/example_hidden_states_connector.py": "9387a0c2af2e857645f437d39a16faaa77b5286b4b3a397946e23d974a88d689"
+}
