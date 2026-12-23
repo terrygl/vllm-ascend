@@ -1,0 +1,17 @@
+diff --git a/vllm/config/vllm.py b/vllm/config/vllm.py
+--- a/vllm/config/vllm.py
++++ b/vllm/config/vllm.py
+@@ -565,8 +565,12 @@
+         # desyncs PP stage scheduling under sustained load when combined
+         # with speculative decoding (placeholder accounting mismatch ->
+         # HCCL collective hang). Force the synchronous step path.
+-        if pp_size > 1 and self.speculative_config is not None:
++        if (
++            pp_size > 1
++            and self.speculative_config is not None
++            and self.speculative_config.method != "extract_hidden_states"
++        ):
+             return 1
+         if self.scheduler_config.async_scheduling:
+             return pp_size + 1
+         return pp_size
